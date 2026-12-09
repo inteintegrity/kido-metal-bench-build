@@ -6,12 +6,19 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sched.h>
+#include <unistd.h>
 
 enum {
     TraceModeEmpty = 0,
     TraceModeSwizzle = 1,
     TraceModeMemory = 2,
     TraceModeLog = 3,
+    TraceModeYield = 4,
+    TraceModeUsleep = 5,
+    TraceModeIo = 6,
+    TraceModeLogTmp = 7,
+    TraceModeDevNull = 8,
 };
 
 @interface KidoTraceState : NSObject {
@@ -36,6 +43,16 @@ static FILE *g_log;
 static int g_mode = TraceModeLog;
 static void *g_states[8192];
 static int g_state_count;
+static unsigned g_usleep_us = 50;
+static const char *g_trace_path = "/bench/metaltrace-modes.log";
+
+static bool trace_timed(void) {
+    return g_mode == TraceModeMemory || g_mode == TraceModeLog ||
+           g_mode == TraceModeLogTmp || g_mode == TraceModeDevNull;
+}
+static bool trace_logging(void) {
+    return g_mode == TraceModeLog || g_mode == TraceModeLogTmp || g_mode == TraceModeDevNull;
+}
 
 static uint64_t trace_now(void)
 {
@@ -48,8 +65,8 @@ static void trace_write(const char *fmt, ...)
 {
     pthread_mutex_lock(&g_lock);
     if (!g_log) {
-        g_log = fopen("/bench/metaltrace-modes.log", "a");
-        if (!g_log)
+        g_log = fopen(g_trace_path, "a");
+        if (!g_log && g_mode != TraceModeDevNull)
             g_log = fopen("/tmp/metaltrace-modes.log", "a");
         if (g_log)
             setvbuf(g_log, NULL, _IOLBF, 0);
@@ -64,9 +81,20 @@ static void trace_write(const char *fmt, ...)
     pthread_mutex_unlock(&g_lock);
 }
 
+static void trace_post(id obj, const char *event)
+{
+    if (g_mode == TraceModeYield) {
+        sched_yield();
+    } else if (g_mode == TraceModeUsleep) {
+        usleep(g_usleep_us);
+    } else if (g_mode == TraceModeIo) {
+        trace_write("io %s obj=%p", event, obj);
+    }
+}
+
 static KidoTraceState *trace_state(id obj, BOOL create)
 {
-    if (!obj || g_mode < TraceModeMemory) return nil;
+    if (!obj || !trace_timed()) return nil;
     KidoTraceState *st = objc_getAssociatedObject(obj, &g_state_key);
     if (!st && create) {
         st = [KidoTraceState new];
@@ -104,9 +132,9 @@ static void trace_swap(Class cls, const char *original, const char *replacement)
 @implementation KidoMTLCommandQueue (TraceModes)
 - (id)trace_commandBuffer
 {
-    uint64_t t0 = (g_mode >= TraceModeMemory) ? trace_now() : 0;
+    uint64_t t0 = trace_timed() ? trace_now() : 0;
     id cb = [self trace_commandBuffer];
-    if (g_mode >= TraceModeMemory) {
+    if (trace_timed()) {
         KidoTraceState *st = [KidoTraceState new];
         st->create_ns = t0;
         objc_setAssociatedObject(cb, &g_state_key, st, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -124,59 +152,59 @@ static void trace_swap(Class cls, const char *original, const char *replacement)
 @implementation KidoMTLCommandBuffer (TraceModes)
 - (void)trace_commit
 {
-    uint64_t t0 = (g_mode >= TraceModeMemory) ? trace_now() : 0;
+    uint64_t t0 = trace_timed() ? trace_now() : 0;
     KidoTraceState *st = trace_state(self, YES);
     if (st) st->commit_start = t0;
-    if (g_mode == TraceModeLog) trace_write("commit_start cb=%p t=%llu", self, (unsigned long long)t0);
+    if (trace_logging()) trace_write("commit_start cb=%p t=%llu", self, (unsigned long long)t0);
     [self trace_commit];
-    uint64_t t1 = (g_mode >= TraceModeMemory) ? trace_now() : 0;
+    uint64_t t1 = trace_timed() ? trace_now() : 0;
     if (st) st->commit_end = t1;
-    if (g_mode == TraceModeLog) trace_write("commit_end cb=%p t=%llu dur_ns=%llu", self, (unsigned long long)t1, (unsigned long long)(t1 - t0));
+    if (trace_logging()) trace_write("commit_end cb=%p t=%llu dur_ns=%llu", self, (unsigned long long)t1, (unsigned long long)(t1 - t0));
 }
 
 - (void)trace_wait
 {
-    uint64_t t0 = (g_mode >= TraceModeMemory) ? trace_now() : 0;
+    uint64_t t0 = trace_timed() ? trace_now() : 0;
     KidoTraceState *st = trace_state(self, YES);
     if (st) st->wait_start = t0;
-    if (g_mode == TraceModeLog) trace_write("wait_start cb=%p t=%llu", self, (unsigned long long)t0);
+    if (trace_logging()) trace_write("wait_start cb=%p t=%llu", self, (unsigned long long)t0);
     [self trace_wait];
-    uint64_t t1 = (g_mode >= TraceModeMemory) ? trace_now() : 0;
+    uint64_t t1 = trace_timed() ? trace_now() : 0;
     if (st) st->wait_end = t1;
-    if (g_mode == TraceModeLog) trace_write("wait_end cb=%p t=%llu dur_ns=%llu", self, (unsigned long long)t1, (unsigned long long)(t1 - t0));
+    if (trace_logging()) trace_write("wait_end cb=%p t=%llu dur_ns=%llu", self, (unsigned long long)t1, (unsigned long long)(t1 - t0));
 }
 
 - (BOOL)trace_submit:(uint64_t *)seq
 {
-    uint64_t t0 = (g_mode >= TraceModeMemory) ? trace_now() : 0;
+    uint64_t t0 = trace_timed() ? trace_now() : 0;
     KidoTraceState *st = trace_state(self, YES);
     if (st) st->submit_start = t0;
-    if (g_mode == TraceModeLog) trace_write("submit_start cb=%p t=%llu", self, (unsigned long long)t0);
+    if (trace_logging()) trace_write("submit_start cb=%p t=%llu", self, (unsigned long long)t0);
     BOOL r = [self trace_submit:seq];
-    uint64_t t1 = (g_mode >= TraceModeMemory) ? trace_now() : 0;
+    uint64_t t1 = trace_timed() ? trace_now() : 0;
     if (st) {
         st->submit_end = t1;
         st->seq = seq ? *seq : 0;
     }
-    if (g_mode == TraceModeLog) trace_write("submit_end cb=%p t=%llu dur_ns=%llu seq=%llu", self, (unsigned long long)t1, (unsigned long long)(t1 - t0), (unsigned long long)(seq ? *seq : 0));
+    if (trace_logging()) trace_write("submit_end cb=%p t=%llu dur_ns=%llu seq=%llu", self, (unsigned long long)t1, (unsigned long long)(t1 - t0), (unsigned long long)(seq ? *seq : 0));
     return r;
 }
 
 - (void)trace_waitSeq:(uint64_t)seq
 {
-    uint64_t t0 = (g_mode >= TraceModeMemory) ? trace_now() : 0;
+    uint64_t t0 = trace_timed() ? trace_now() : 0;
     KidoTraceState *st = trace_state(self, YES);
     if (st) st->waitseq_start = t0;
-    if (g_mode == TraceModeLog) trace_write("waitseq_start cb=%p seq=%llu t=%llu", self, (unsigned long long)seq, (unsigned long long)t0);
+    if (trace_logging()) trace_write("waitseq_start cb=%p seq=%llu t=%llu", self, (unsigned long long)seq, (unsigned long long)t0);
     [self trace_waitSeq:seq];
-    uint64_t t1 = (g_mode >= TraceModeMemory) ? trace_now() : 0;
+    uint64_t t1 = trace_timed() ? trace_now() : 0;
     if (st) st->waitseq_end = t1;
-    if (g_mode == TraceModeLog) trace_write("waitseq_end cb=%p seq=%llu t=%llu dur_ns=%llu", self, (unsigned long long)seq, (unsigned long long)t1, (unsigned long long)(t1 - t0));
+    if (trace_logging()) trace_write("waitseq_end cb=%p seq=%llu t=%llu dur_ns=%llu", self, (unsigned long long)seq, (unsigned long long)t1, (unsigned long long)(t1 - t0));
 }
 
 - (void)trace_async:(uint64_t)seq
 {
-    if (g_mode == TraceModeLog) trace_write("async cb=%p seq=%llu", self, (unsigned long long)seq);
+    if (trace_logging()) trace_write("async cb=%p seq=%llu", self, (unsigned long long)seq);
     [self trace_async:seq];
 }
 @end
@@ -203,7 +231,13 @@ __attribute__((constructor)) static void trace_setup(void)
     if (strcmp(m, "swizzle") == 0) g_mode = TraceModeSwizzle;
     else if (strcmp(m, "memory") == 0) g_mode = TraceModeMemory;
     else if (strcmp(m, "log") == 0) g_mode = TraceModeLog;
-    else return;
+    if (strcmp(m, "yield") == 0) g_mode = TraceModeYield;
+    else if (strcmp(m, "usleep") == 0) { g_mode = TraceModeUsleep; const char *u = getenv("KIDO_METATRACE_USLEEP_US"); if (u) g_usleep_us = (unsigned)strtoul(u, NULL, 10); }
+    else if (strcmp(m, "io") == 0) { g_mode = TraceModeIo; g_trace_path = "/bench/metaltrace-io.log"; }
+    else if (strcmp(m, "logtmp") == 0) { g_mode = TraceModeLogTmp; g_trace_path = "/tmp/metaltrace-modes.log"; }
+    else if (strcmp(m, "devnull") == 0) { g_mode = TraceModeDevNull; g_trace_path = "/dev/null"; }
+    else if (strcmp(m, "log") != 0 && strcmp(m, "memory") != 0 && strcmp(m, "swizzle") != 0) return;
+
 
     Class queue = objc_getClass("KidoMTLCommandQueue");
     Class buffer = objc_getClass("KidoMTLCommandBuffer");

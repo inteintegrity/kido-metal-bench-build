@@ -1,0 +1,21 @@
+name: build-metal-pipeline-bench-debug
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build official and diagnostic binaries
+        run: |
+          xcrun clang -arch arm64 -O2 -fobjc-arc -framework Foundation -framework Metal -o metal_pipeline_bench metal_pipeline_bench.m
+          xcrun clang -arch arm64 -O2 -fobjc-arc -framework Foundation -framework Metal -o metal_pipeline_bench_debug metal_pipeline_bench_debug.m
+          file metal_pipeline_bench metal_pipeline_bench_debug
+          shasum -a 256 metal_pipeline_bench metal_pipeline_bench_debug | tee shasums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metal-pipeline-bench-debug
+          path: |
+            metal_pipeline_bench
+            metal_pipeline_bench_debug
+            shasums.txt

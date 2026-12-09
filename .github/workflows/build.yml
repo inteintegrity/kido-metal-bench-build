@@ -3,21 +3,29 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-13
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Show toolchain
         run: |
           uname -a
+          sw_vers
           xcodebuild -version
-          clang --version
-      - name: Build arm64 benchmark
+          xcrun --find clang
+          xcrun clang --version
+      - name: Build official arm64 benchmark
         run: |
-          make clean || true
-          make CC='clang -arch arm64'
+          xcrun clang -arch arm64 -O2 -fobjc-arc \
+            -framework Foundation -framework Metal \
+            -o metal_pipeline_bench metal_pipeline_bench.m
           file metal_pipeline_bench
           otool -hv metal_pipeline_bench || true
+          otool -L metal_pipeline_bench | tee metal_pipeline_bench.otool.txt
+          shasum -a 256 metal_pipeline_bench | tee metal_pipeline_bench.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: metal_pipeline_bench-arm64
-          path: metal_pipeline_bench
+          path: |
+            metal_pipeline_bench
+            metal_pipeline_bench.otool.txt
+            metal_pipeline_bench.sha256

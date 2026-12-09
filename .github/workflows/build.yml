@@ -1,0 +1,23 @@
+name: build-metal-pipeline-bench
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain
+        run: |
+          uname -a
+          xcodebuild -version
+          clang --version
+      - name: Build arm64 benchmark
+        run: |
+          make clean || true
+          make CC='clang -arch arm64'
+          file metal_pipeline_bench
+          otool -hv metal_pipeline_bench || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metal_pipeline_bench-arm64
+          path: metal_pipeline_bench

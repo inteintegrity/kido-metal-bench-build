@@ -185,7 +185,7 @@ __attribute__((constructor)) static void trace_setup(void)
 {
     Class queue = objc_getClass("KidoMTLCommandQueue");
     Class buffer = objc_getClass("KidoMTLCommandBuffer");
-    trace_log("loaded queue=%p buffer=%p", (void *)queue, (void *)buffer);
+    trace_log("loaded queue=%p buffer=%p", (void *)(__bridge void *)queue, (void *)(__bridge void *)buffer);
     trace_swap(queue, "commandBuffer", "trace_commandBuffer");
     trace_swap(buffer, "commit", "trace_commit");
     trace_swap(buffer, "waitUntilCompleted", "trace_wait");

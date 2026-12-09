@@ -34,7 +34,7 @@ static char g_state_key;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static FILE *g_log;
 static int g_mode = TraceModeLog;
-static KidoTraceState *g_states[8192];
+static void *g_states[8192];
 static int g_state_count;
 
 static uint64_t trace_now(void)
@@ -74,7 +74,7 @@ static KidoTraceState *trace_state(id obj, BOOL create)
         st->create_ns = trace_now();
         pthread_mutex_lock(&g_lock);
         if (g_state_count < (int)(sizeof(g_states) / sizeof(g_states[0])))
-            g_states[g_state_count++] = [st retain];
+            g_states[g_state_count++] = (__bridge_retained void *)st;
         pthread_mutex_unlock(&g_lock);
     }
     return st;
@@ -112,7 +112,7 @@ static void trace_swap(Class cls, const char *original, const char *replacement)
         objc_setAssociatedObject(cb, &g_state_key, st, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         pthread_mutex_lock(&g_lock);
         if (g_state_count < (int)(sizeof(g_states) / sizeof(g_states[0])))
-            g_states[g_state_count++] = [st retain];
+            g_states[g_state_count++] = (__bridge_retained void *)st;
         pthread_mutex_unlock(&g_lock);
         if (g_mode == TraceModeLog)
             trace_write("create cb=%p t=%llu", cb, (unsigned long long)t0);
@@ -185,7 +185,7 @@ __attribute__((destructor)) static void trace_dump(void)
 {
     if (g_mode != TraceModeMemory) return;
     for (int i = 0; i < g_state_count; i++) {
-        KidoTraceState *s = g_states[i];
+        KidoTraceState *s = (__bridge KidoTraceState *)g_states[i];
         uint64_t submit = (s->submit_end >= s->submit_start) ? s->submit_end - s->submit_start : 0;
         uint64_t wait = (s->waitseq_end >= s->waitseq_start) ? s->waitseq_end - s->waitseq_start : 0;
         uint64_t commit = (s->commit_end >= s->commit_start) ? s->commit_end - s->commit_start : 0;

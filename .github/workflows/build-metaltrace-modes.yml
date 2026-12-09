@@ -1,0 +1,23 @@
+name: build-metaltrace-modes
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Metal timing mode dylib
+        run: |
+          xcrun clang -arch arm64 -dynamiclib -fobjc-arc \
+            -undefined dynamic_lookup \
+            -framework Foundation -framework Metal \
+            -o libmetaltrace_modes.dylib metaltrace_modes.m
+          file libmetaltrace_modes.dylib
+          otool -L libmetaltrace_modes.dylib
+          shasum -a 256 libmetaltrace_modes.dylib | tee metaltrace_modes.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmetaltrace-modes
+          path: |
+            libmetaltrace_modes.dylib
+            metaltrace_modes.sha256

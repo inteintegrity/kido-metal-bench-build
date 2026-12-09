@@ -9,6 +9,7 @@ jobs:
       - name: Build Metal timing dylib
         run: |
           xcrun clang -arch arm64 -dynamiclib -fobjc-arc \
+            -undefined dynamic_lookup \
             -framework Foundation -framework Metal \
             -o libmetaltrace.dylib metaltrace.m
           file libmetaltrace.dylib

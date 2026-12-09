@@ -194,14 +194,12 @@ static id<MTLComputePipelineState> tryMakePSO(id<MTLDevice> dev, id<MTLLibrary> 
   NSError *err = nil;
   id<MTLFunction> fn = [lib newFunctionWithName:name];
   if (!fn) {
-    fprintf(stderr, "PSO %s: function not found
-", name.UTF8String);
+    fprintf(stderr, "PSO %s: function not found\n", name.UTF8String);
     return nil;
   }
   id<MTLComputePipelineState> pso = [dev newComputePipelineStateWithFunction:fn error:&err];
   if (!pso) {
-    fprintf(stderr, "PSO %s failed: %s
-", name.UTF8String, err.localizedDescription.UTF8String);
+    fprintf(stderr, "PSO %s failed: %s\n", name.UTF8String, err.localizedDescription.UTF8String);
   }
   return pso;
 }
